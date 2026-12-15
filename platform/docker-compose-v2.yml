@@ -1,0 +1,109 @@
+name: lambdacast-v2
+
+services:
+
+  # ─── PostgreSQL ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: lambdacast-v2-postgres
+    environment:
+      POSTGRES_DB:       lambdacast
+      POSTGRES_USER:     lambdacast
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-changeme}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./v2/database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ports:
+      - "5433:5432"        # 5433 on host so it doesn't conflict with existing pg
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lambdacast"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ─── API Gateway (all services in one process) ───────────────────────────────
+  gateway:
+    build:
+      context: .
+      dockerfile: v2/Dockerfile
+    container_name: lambdacast-v2-gateway
+    image: lambdacast-v2-gateway:latest
+    environment:
+      DATABASE_URL:           postgresql://lambdacast:${PG_PASSWORD:-changeme}@postgres:5432/lambdacast
+      SUNALYZER_SECRET_KEY:   ${SUNALYZER_SECRET_KEY:-sunalyzer-change-me-in-production}
+      SUNALYZER_ADMIN_USER:   ${SUNALYZER_ADMIN_USER:-admin}
+      SUNALYZER_ADMIN_EMAIL:  ${SUNALYZER_ADMIN_EMAIL:-admin@lambdacast.local}
+      SUNALYZER_ADMIN_PASSWORD: ${SUNALYZER_ADMIN_PASSWORD:-changeme123}
+      TOKEN_LIFETIME_S:       ${TOKEN_LIFETIME_S:-86400}
+      IQAIR_API_KEY:          ${IQAIR_API_KEY:-}
+      OLLAMA_BASE_URL:        ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL:           ${OLLAMA_MODEL:-llama2}
+      MCP_SERVICE_TOKEN:      ${MCP_SERVICE_TOKEN:-}
+      INTERNAL_TOKEN:         ${INTERNAL_TOKEN:-lambdacast-internal}
+      AGENT_API_URL:          ${AGENT_API_URL:-}
+      PRICE_PER_KWH:          ${PRICE_PER_KWH:-0.341}
+      REVENUE_PER_FED_IN:     ${REVENUE_PER_FED_IN:-0.115}
+      MODELS_DIR:             /app/models
+      TZ:                     Africa/Tunis
+    volumes:
+      - ./data:/app/data          # SQLite files (read by migration only), logs
+      - ./models:/app/models      # ML model files (read-only at runtime)
+      - ./site:/app/site:ro       # Frontend HTML (live-reload friendly)
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5000/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ─── Device Grabber ──────────────────────────────────────────────────────────
+  grabber:
+    build:
+      context: .
+      dockerfile: v2/Dockerfile.grabber
+    container_name: lambdacast-v2-grabber
+    image: lambdacast-v2-grabber:latest
+    environment:
+      DATABASE_URL:    postgresql://lambdacast:${PG_PASSWORD:-changeme}@postgres:5432/lambdacast
+      GATEWAY_URL:     http://gateway:5000
+      INTERNAL_TOKEN:  ${INTERNAL_TOKEN:-lambdacast-internal}
+      POLL_INTERVAL_S: ${POLL_INTERVAL_S:-5}
+      TZ:              Africa/Tunis
+    volumes:
+      - ./data:/app/data:ro        # read-only: legacy config.yml still readable
+    depends_on:
+      postgres:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ─── iSolarCloud OAuth Bridge (unchanged from v1) ────────────────────────────
+  isolarcloud-bridge:
+    container_name: lambdacast-v2-bridge
+    image: lambdacastt-bridge:latest
+    build:
+      context: .
+      dockerfile: dockerfile.bridge
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+      - ./local_testing:/app
+    env_file:
+      - .env.isolarcloud
+    networks:
+      default:
+        aliases:
+          - isolarcloud-bridge
+
+volumes:
+  pg_data:
+    name: lambdacast-v2-pg-data

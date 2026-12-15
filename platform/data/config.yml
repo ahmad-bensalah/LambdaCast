@@ -1,0 +1,26 @@
+logging: verbose
+time_zone: "Africa/Tunis"
+
+devices:
+  2:
+    type: iSolarCloud
+    bridge_url: http://isolarcloud-bridge:8000
+    plant_id: "1730443"
+  4:
+    type: Dummy
+  7:
+    type: Dummy
+
+prices:
+  price_per_grid_kwh:     0.341
+  revenue_per_fed_in_kwh: 0.115
+
+sunalyzer:
+  name: "PESTGM"
+  
+server:
+  ip:     0.0.0.0
+  port:   5000
+
+grabber:
+  interval_s: 5

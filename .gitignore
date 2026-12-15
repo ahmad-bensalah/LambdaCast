@@ -1,0 +1,47 @@
+# ── Python ────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+build/
+dist/
+wheels/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# ── Secrets (never commit) ────────────────────────────────
+.env
+.env.*
+!.env.example
+SECRETS.md
+**/isolarcloud_token.json
+
+# ── Runtime data ──────────────────────────────────────────
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.log
+agent/.langgraph_api/
+
+# ── Models copied in at deploy time (source: research/) ───
+platform/models/*.pkl
+agent/models/
+
+# ── Raw and generated research data ───────────────────────
+research/*/data/
+research/*/data_old/
+research/ml-xgboost-fss/Input/
+research/ml-xgboost-fss/Output/
+
+# ── Editors and OS ────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

@@ -1,0 +1,14 @@
+# Normalise line endings for text files
+* text=auto eol=lf
+
+# Binary artifacts
+*.pkl     binary
+*.joblib  binary
+*.png     binary
+*.jpg     binary
+*.ico     binary
+*.woff2   binary
+*.ttf     binary
+
+# Third-party front-end libraries: keep them out of language stats
+platform/site/lib/** linguist-vendored

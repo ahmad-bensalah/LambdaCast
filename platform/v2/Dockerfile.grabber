@@ -1,0 +1,18 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY v2/requirements.grabber.txt /app/v2/requirements.grabber.txt
+RUN pip install --no-cache-dir -r /app/v2/requirements.grabber.txt
+
+COPY backend/  /app/backend/
+COPY v2/       /app/v2/
+
+ENV PYTHONPATH=/app
+WORKDIR /app
+
+CMD ["python", "-m", "v2.grabber.main"]

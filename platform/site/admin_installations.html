@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LambdaCast — Parc solaire</title>
+  <link href="/lib/bootstrap.min.css" rel="stylesheet" />
+  <link href="/lib/fontawesome/css/all.min.css" rel="stylesheet" />
+  <link href="/css/platform.css" rel="stylesheet" />
+</head>
+<body class="platform-page">
+
+<div class="spinner-overlay" role="status"><div class="sz-spinner"></div></div>
+</div>
+
+<header class="sz-header" id="sz-header"></header>
+
+<!-- Sidebar -->
+    <nav class="sz-sidebar" aria-label="Main navigation"><ul class="sz-nav" id="sz-sidebar-nav"></ul><div class="sz-sidebar-footer"><ul class="sz-nav" style="padding:0"><li class="sz-nav-item"><button class="sz-nav-link" id="sz-logout-footer-btn" style="width:100%;text-align:left;border:none;background:none;cursor:pointer"><i class="sz-nav-icon fas fa-right-from-bracket"></i>Déconnexion</button></li></ul></div></nav>
+
+    <!-- Main -->
+    <main class="sz-main">
+
+      <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+          <h4 class="fw-bold mb-0">Parc — Toutes les installations</h4>
+          <p class="text-muted small mb-0">Registre complet des installations solaires</p>
+        </div>
+        <div class="d-flex gap-2">
+          <input type="text" id="search-input" class="sz-input form-control-sm" 
+                 placeholder="Rechercher des installations..." style="width:200px" 
+                 aria-label="Search installations" />
+        </div>
+      </div>
+
+      <div id="alert-error" style="display:none" id="alert-error" mb-3 role="alert"></div>
+
+      <!-- Summary row -->
+      <div class="row g-2 mb-3">
+        <div class="col-auto">
+          <span class="badge bg-light text-dark border" id="badge-total">0 installations</span>
+        </div>
+        <div class="col-auto">
+          <span class="badge bg-light text-dark border" id="badge-capacity">0 kWp total</span>
+        </div>
+        <div class="col-auto">
+          <span class="badge bg-success" id="badge-active">0 actives</span>
+        </div>
+      </div>
+
+      <!-- Table -->
+      <div class="sz-card">
+        <div class="sz-card-body p-0">
+          <div class="table-responsive">
+            <table class="sz-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Nom</th>
+                  <th>Propriétaire</th>
+                  <th>Localisation</th>
+                  <th>Capacité</th>
+                  <th>Panneaux</th>
+                  <th>Onduleur</th>
+                  <th>Statut</th>
+                  <th>Date</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="installations-tbody">
+                <tr><td colspan="10" class="text-center text-muted py-3">Chargement...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title text-danger" id="deleteModalLabel">
+              <i class="fas fa-exclamation-triangle me-2"></i>Supprimer l'installation
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            Êtes-vous sûr de vouloir supprimer l'installation <strong id="delete-name"></strong>?<br><br>
+            Cette action est irréversible et supprimera toutes les données associées.
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Annuler</button>
+            <button type="button" class="btn btn-danger" id="confirm-delete">Supprimer</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    </main>
+
+<script src="/lib/bootstrap.bundle.min.js"></script>
+<script src="/js/platform_api.js"></script>
+<script src="/js/shell.js"></script>
+<script>
+let gAll = [];
+let gDeleteId = null;
+let deleteModal = null;
+
+(async () => {
+  PlatformAPI.showSpinner();
+  try {
+    const user = await PlatformAPI.requireAdmin();
+    if (!user) return;
+    initShell(user, '/admin/installations');
+    // Wire sidebar logout
+    document.querySelectorAll('.sz-nav-link[id=sz-logout-footer-btn]').forEach(el => el.addEventListener('click', () => PlatformAPI.auth.logout()));
+
+    deleteModal = new bootstrap.Modal(document.getElementById("deleteModal"));
+
+    gAll = await PlatformAPI.admin.listInstallations();
+    renderTable(gAll);
+
+    document.getElementById("search-input").addEventListener("input", (e) => {
+      const q = e.target.value.toLowerCase();
+      renderTable(gAll.filter(i =>
+        (i.name || "").toLowerCase().includes(q) ||
+        (i.owner_username || "").toLowerCase().includes(q) ||
+        (i.city || "").toLowerCase().includes(q) ||
+        (i.governorate || "").toLowerCase().includes(q)
+      ));
+    });
+
+    document.getElementById("confirm-delete").addEventListener("click", async () => {
+      if (!gDeleteId) return;
+      deleteModal.hide();
+      PlatformAPI.showSpinner();
+      try {
+        await PlatformAPI.installations.delete(gDeleteId);
+        gDeleteId = null;
+        
+        const alertEl = document.getElementById("alert-error");
+        alertEl.className = "alert alert-success";
+        alertEl.textContent = "Installation supprimée avec succès.";
+        alertEl.style.display = "";
+        
+        gAll = await PlatformAPI.admin.listInstallations();
+        renderTable(gAll);
+      } catch (err) {
+        PlatformAPI.showError(err.data?.error || "Échec de la suppression.");
+      } finally {
+        PlatformAPI.hideSpinner();
+      }
+    });
+
+  } catch (err) {
+    PlatformAPI.showError("Échec du chargement des installations : " +
+      (err.data?.error || err.message || "Unknown error"));
+  } finally {
+    PlatformAPI.hideSpinner();
+  }
+})();
+
+function confirmDelete(id, name) {
+  gDeleteId = id;
+  document.getElementById("delete-name").textContent = name;
+  deleteModal.show();
+}
+
+function renderTable(list) {
+  // Update badges
+  const cap = list.reduce((s, i) => s + (i.installed_capacity_kwp || 0), 0);
+  document.getElementById("badge-total").textContent = `${list.length} installation${list.length !== 1 ? "s" : ""}`;
+  document.getElementById("badge-capacity").textContent = cap > 0 ? cap.toFixed(2) + " kWp total" : "0 kWp";
+  document.getElementById("badge-active").textContent = `${list.filter(i => i.status === "active").length} active`;
+
+  const tbody = document.getElementById("installations-tbody");
+  if (!list.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="text-center text-muted py-4">Aucune installation trouvée</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = list.map(i => `
+    <tr>
+      <td class="text-muted small">${i.id}</td>
+      <td class="fw-semibold">${escHtml(i.name)}</td>
+      <td class="text-muted small">${escHtml(i.owner_username || "—")}</td>
+      <td class="text-muted small">
+        ${escHtml(i.city || i.address || "—")}
+        ${i.latitude != null && i.longitude != null
+          ? `<br><span class="opacity-50">${(+i.latitude).toFixed(4)}, ${(+i.longitude).toFixed(4)}</span>`
+          : ""}
+      </td>
+      <td>${i.installed_capacity_kwp != null ? `<span class="capacity-badge">${i.installed_capacity_kwp} kWp</span>` : "—"}</td>
+      <td class="text-muted small">
+        ${i.panel_manufacturer ? escHtml(i.panel_manufacturer) : "—"}<br>
+        ${i.number_of_panels ? `${i.number_of_panels}×` : ""}
+        ${i.panel_power_wp ? `${i.panel_power_wp} Wp` : ""}
+      </td>
+      <td class="text-muted small">
+        ${escHtml(i.inverter_manufacturer || "—")}
+        ${i.inverter_capacity_kw ? `<br>${i.inverter_capacity_kw} kW` : ""}
+      </td>
+      <td>
+        <span class="status-dot ${i.status || "active"}"></span>
+        <span class="small">${i.status || "—"}</span>
+      </td>
+      <td class="text-muted small">${i.installation_date || "—"}</td>
+      <td>
+        <div class="d-flex gap-1">
+          <a href="/platform/installations/${i.id}/monitor"
+             class="sz-btn sz-btn-primary sz-btn-sm"
+             title="Monitoring en direct" aria-label="Monitor ${escHtml(i.name)}">
+            <i class="fas fa-chart-line"></i>
+          </a>
+          <a href="/platform/installations/${i.id}"
+             class="sz-btn sz-btn-secondary sz-btn-sm"
+             title="Détails" aria-label="Details for ${escHtml(i.name)}">
+            <i class="fas fa-eye"></i>
+          </a>
+          <a href="/platform/installations/${i.id}/edit"
+             class="sz-btn sz-btn-secondary sz-btn-sm"
+             title="Modifier" aria-label="Edit ${escHtml(i.name)}">
+            <i class="fas fa-pen"></i>
+          </a>
+          <button class="sz-btn sz-btn-danger sz-btn-sm"
+                  onclick="confirmDelete(${i.id},'${escHtml(i.name)}')" title="Supprimer" aria-label="Delete ${escHtml(i.name)}">
+            <i class="fas fa-trash"></i>
+          </button>
+        </div>
+      </td>
+    </tr>
+  `).join("");
+}
+
+function escHtml(s) {
+  if (s == null) return "";
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+</script>
+</body>
+</html>

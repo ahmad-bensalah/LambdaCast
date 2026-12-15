@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>LambdaCast — Carte de mes installations</title>
+  <link href="/lib/bootstrap.min.css" rel="stylesheet"/>
+  <link href="/lib/fontawesome/css/all.min.css" rel="stylesheet"/>
+  <link href="/lib/leaflet.min.css" rel="stylesheet"/>
+  <link href="/css/platform.css" rel="stylesheet"/>
+  <style>
+    #map { height: calc(100vh - 220px); min-height: 400px; border-radius: 12px; }
+  </style>
+</head>
+<body class="platform-page">
+
+<div class="spinner-overlay" role="status"><div class="sz-spinner"></div></div>
+</div>
+
+<header class="sz-header" id="sz-header"></header>
+
+<nav class="sz-sidebar" aria-label="Main navigation"><ul class="sz-nav" id="sz-sidebar-nav"></ul><div class="sz-sidebar-footer"><ul class="sz-nav" style="padding:0"><li class="sz-nav-item"><button class="sz-nav-link" id="sz-logout-footer-btn" style="width:100%;text-align:left;border:none;background:none;cursor:pointer"><i class="sz-nav-icon fas fa-right-from-bracket"></i>Déconnexion</button></li></ul></div></nav>
+
+  <main class="sz-main">
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <h4 class="fw-bold mb-0">My Installations — Map</h4>
+        <p class="text-muted small mb-0" id="map-subtitle">Loading…</p>
+      </div>
+      <a href="/platform/installations" class="sz-btn sz-btn-secondary sz-btn-sm">
+        <i class="fas fa-list me-1"></i>List View
+      </a>
+    </div>
+
+    <div id="alert-error" style="display:none" id="alert-error" mb-3></div>
+
+    <div class="d-flex gap-3 mb-2 flex-wrap small">
+      <span><i class="fas fa-location-dot" style="color:#27ae60;margin-right:4px"></i>Active</span>
+      <span><i class="fas fa-location-dot" style="color:#f39c12;margin-right:4px"></i>Maintenance</span>
+      <span><i class="fas fa-location-dot" style="color:#95a5a6;margin-right:4px"></i>Inactive</span>
+    </div>
+
+    <div id="map"></div>
+
+    <div id="no-coords-warning" class="alert alert-info mt-3 d-none">
+      <i class="fas fa-info-circle me-2"></i>
+      <span id="no-coords-text"></span>
+      <a href="/platform/installations" class="alert-link ms-1">Set coordinates →</a>
+    </div>
+
+  </main>
+
+<script src="/lib/bootstrap.bundle.min.js"></script>
+<script src="/lib/leaflet.min.js"></script>
+<script src="/js/platform_api.js"></script>
+<script src="/js/shell.js"></script>
+<script src="/js/map_utils.js"></script>
+<script>
+(async () => {
+  PlatformAPI.showSpinner();
+  try {
+    const user = await PlatformAPI.requireAuth();
+    if (!user) return;
+    initShell(user, '/platform/map');
+    // Wire sidebar logout
+    document.querySelectorAll('.sz-nav-link[id=sz-logout-footer-btn]').forEach(el => el.addEventListener('click', () => PlatformAPI.auth.logout()));
+
+    const map = MapUtils.createTunisiaMap('map');
+
+    const [geojson, allInsts] = await Promise.all([
+      PlatformAPI.installations.map(),
+      PlatformAPI.installations.list(),
+    ]);
+
+    const total   = allInsts.length;
+    const mapped  = geojson.features.length;
+    const noCoord = total - mapped;
+
+    document.getElementById('map-subtitle').textContent =
+      mapped > 0
+        ? `${mapped} installation${mapped !== 1 ? 's' : ''} shown` +
+          (noCoord > 0 ? ` · ${noCoord} without coordinates` : '')
+        : 'No installations with coordinates yet';
+
+    if (noCoord > 0) {
+      const w = document.getElementById('no-coords-warning');
+      document.getElementById('no-coords-text').textContent =
+        `${noCoord} installation${noCoord > 1 ? 's' : ''} ` +
+        `${noCoord > 1 ? 'have' : 'has'} no coordinates and cannot be shown.`;
+      w.classList.remove('d-none');
+    }
+
+    // Attach live production data to popups
+    let liveData = {};
+    try {
+      const stats = await fetch('/query?type=current').then(r => r.json());
+      if (stats.state === 'ok') {
+        allInsts.forEach(i => { liveData[i.id] = stats.currently_produced_w; });
+      }
+    } catch (_) {}
+
+    if (geojson.features.length > 0) {
+      const layer = MapUtils.addInstallationsLayer(map, geojson, liveData);
+      MapUtils.fitToBounds(map, layer);
+    }
+
+    } catch (err) {
+    PlatformAPI.showError('Échec du chargement de la carte data: ' + (err.data?.error || err.message));
+  } finally {
+    PlatformAPI.hideSpinner();
+  }
+})();
+</script>
+</body>
+</html>
